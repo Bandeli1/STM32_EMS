@@ -58,8 +58,8 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define DISP_CS_Pin GPIO_PIN_4
-#define DISP_CS_GPIO_Port GPIOA
+#define SHARP_CS_Pin GPIO_PIN_2
+#define SHARP_CS_GPIO_Port GPIOA
 #define LED_DIN_Pin GPIO_PIN_15
 #define LED_DIN_GPIO_Port GPIOA
 

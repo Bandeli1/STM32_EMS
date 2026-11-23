@@ -35,9 +35,13 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+extern SPI_HandleTypeDef hspi1;
 #define LPS22HB_ADDR  (0x5D << 1)
 #define HTS221_ADDR   (0x5F << 1)
 #define HM3301_ADDR  (0x40 << 1)
+#define SHARP_W      400
+#define SHARP_H      240
+#define SHARP_BPL    (SHARP_W / 8)
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -89,6 +93,9 @@ thresholds_t thr = {40, 70, 1030, 150, 800, 85};
 
 extern char cmd_line[160];
 extern volatile uint8_t cmd_ready;
+
+static uint8_t fb[SHARP_H][SHARP_BPL];
+static uint8_t vcom = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -286,6 +293,36 @@ static HAL_StatusTypeDef hm3301_read(void)
 
 //------------------------------------------------------------------------//
 
+void sharp_clear_buffer(void)
+{
+    memset(fb, 0xFF, sizeof(fb));       // 1 = white
+}
+
+void sharp_set_pixel(int x, int y, int black)
+{
+    if (x < 0 || x >= SHARP_W || y < 0 || y >= SHARP_H) return;
+    if (black) fb[y][x >> 3] &= ~(1 << (x & 7));
+    else       fb[y][x >> 3] |=  (1 << (x & 7));
+}
+
+void sharp_refresh(void)
+{
+    uint8_t cmd  = 0x01 | vcom;         // write-line command + VCOM bit
+    uint8_t zero = 0x00;
+    vcom ^= 0x02;                       // flip VCOM for next time
+
+    HAL_GPIO_WritePin(SHARP_CS_GPIO_Port, SHARP_CS_Pin, GPIO_PIN_SET);   // CS is active HIGH
+    HAL_SPI_Transmit(&hspi1, &cmd, 1, 100);
+    for (uint16_t line = 1; line <= SHARP_H; line++) {
+        uint8_t addr = (uint8_t)line;   // line numbers start at 1
+        HAL_SPI_Transmit(&hspi1, &addr, 1, 100);
+        HAL_SPI_Transmit(&hspi1, fb[line - 1], SHARP_BPL, 100);
+        HAL_SPI_Transmit(&hspi1, &zero, 1, 100);
+    }
+    HAL_SPI_Transmit(&hspi1, &zero, 1, 100);
+    HAL_GPIO_WritePin(SHARP_CS_GPIO_Port, SHARP_CS_Pin, GPIO_PIN_RESET);
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -372,6 +409,13 @@ int main(void)
   hm_ok = (hm3301_init() == HAL_OK);
   if (!hm_ok) printf("HM3301 init failed\r\n");
 
+
+
+  sharp_clear_buffer();
+  for (int y = 100; y < 140; y++)
+      for (int x = 100; x < 300; x++)
+          sharp_set_pixel(x, y, 1);
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -380,8 +424,7 @@ int main(void)
   {
     /* USER CODE END WHILE */
 
-    //-------------------------Bluetooth Process--------------------------//
-    MX_BlueNRG_MS_Process();
+  MX_BlueNRG_MS_Process();
     /* USER CODE BEGIN 3 */
 
     if (cmd_ready) { handle_command(cmd_line); cmd_ready = 0; }
@@ -453,11 +496,16 @@ int main(void)
                   ((int)sound_db > thr.sound);
       printf("ALERT = %d\r\n", alert);
 
+
+      sharp_refresh();
+
+
     }
   }
 
   /* USER CODE END 3 */
 }
+
 /**
   * @brief System Clock Configuration
   * @retval None
@@ -741,13 +789,13 @@ static void MX_SPI1_Init(void)
   hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi1.Init.NSS = SPI_NSS_SOFT;
-  hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_16;
-  hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_4;
+  hspi1.Init.FirstBit = SPI_FIRSTBIT_LSB;
   hspi1.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
   hspi1.Init.CRCPolynomial = 7;
   hspi1.Init.CRCLength = SPI_CRC_LENGTH_DATASIZE;
-  hspi1.Init.NSSPMode = SPI_NSS_PULSE_ENABLE;
+  hspi1.Init.NSSPMode = SPI_NSS_PULSE_DISABLE;
   if (HAL_SPI_Init(&hspi1) != HAL_OK)
   {
     Error_Handler();
@@ -851,7 +899,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOD_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, DISP_CS_Pin|LED_DIN_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, SHARP_CS_Pin|LED_DIN_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOD, GPIO_PIN_13, GPIO_PIN_SET);
@@ -865,8 +913,8 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : DISP_CS_Pin PA8 LED_DIN_Pin */
-  GPIO_InitStruct.Pin = DISP_CS_Pin|GPIO_PIN_8|LED_DIN_Pin;
+  /*Configure GPIO pins : SHARP_CS_Pin PA8 LED_DIN_Pin */
+  GPIO_InitStruct.Pin = SHARP_CS_Pin|GPIO_PIN_8|LED_DIN_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
