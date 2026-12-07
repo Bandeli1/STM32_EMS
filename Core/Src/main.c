@@ -38,10 +38,10 @@
 extern SPI_HandleTypeDef hspi1;
 #define LPS22HB_ADDR  (0x5D << 1)
 #define HTS221_ADDR   (0x5F << 1)
-#define HM3301_ADDR  (0x40 << 1)
-#define SHARP_W      400
-#define SHARP_H      240
-#define SHARP_BPL    (SHARP_W / 8)
+#define HM3301_ADDR   (0x40 << 1)
+#define SHARP_W       400
+#define SHARP_H       240
+#define SHARP_BPL     (SHARP_W / 8)
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -120,13 +120,13 @@ static void MX_DFSDM1_Init(void);
 static HAL_StatusTypeDef hts221_init(void)
 {
   uint8_t who = 0;
-  if (HAL_I2C_Mem_Read(&hi2c2, HTS221_ADDR, 0x0F, I2C_MEMADD_SIZE_8BIT, &who, 1, 100) != HAL_OK) //Reads if the who adress register checks if its correct
-	  return HAL_ERROR;
+  if (HAL_I2C_Mem_Read(&hi2c2, HTS221_ADDR, 0x0F, I2C_MEMADD_SIZE_8BIT, &who, 1, 100) != HAL_OK)
+    return HAL_ERROR;
   printf("HTS221 WHO_AM_I = 0x%02X (expect 0xBC)\r\n", who);
   if (who != 0xBC) return HAL_ERROR;
 
   uint8_t c[16];
-  if (HAL_I2C_Mem_Read(&hi2c2, HTS221_ADDR, 0x30 | 0x80, I2C_MEMADD_SIZE_8BIT, c, 16, 100) != HAL_OK)	//CALIB_0..F sensor get the data from calibration
+  if (HAL_I2C_Mem_Read(&hi2c2, HTS221_ADDR, 0x30 | 0x80, I2C_MEMADD_SIZE_8BIT, c, 16, 100) != HAL_OK)
     return HAL_ERROR;
 
   hts_cal.h0_rh = c[0] / 2.0f;
@@ -143,25 +143,25 @@ static HAL_StatusTypeDef hts221_init(void)
   hts_cal.t1_out = (int16_t)((c[15] << 8) | c[14]);
 
   uint8_t ctrl1 = 0x85;
-  return HAL_I2C_Mem_Write(&hi2c2, HTS221_ADDR, 0x20, I2C_MEMADD_SIZE_8BIT, &ctrl1, 1, 100); //CTRL_REG1 writes 0x85. Turns it on sets it up.
+  return HAL_I2C_Mem_Write(&hi2c2, HTS221_ADDR, 0x20, I2C_MEMADD_SIZE_8BIT, &ctrl1, 1, 100);
 }
 
 static HAL_StatusTypeDef hts221_read(void)
 {
   uint8_t d[4];
-  if (HAL_I2C_Mem_Read(&hi2c2, HTS221_ADDR, 0x28 | 0x80, I2C_MEMADD_SIZE_8BIT, d, 4, 100) != HAL_OK)	//Read the sensor data 4 Bytes lower and upper byte from each sensor.
-    return HAL_ERROR;																					//put it into the buffer d[4]
+  if (HAL_I2C_Mem_Read(&hi2c2, HTS221_ADDR, 0x28 | 0x80, I2C_MEMADD_SIZE_8BIT, d, 4, 100) != HAL_OK)
+    return HAL_ERROR;
 
-  int16_t h_raw = (int16_t)((d[1] << 8) | d[0]);	//put together the bytes (upper_byte | lower_byte)
+  int16_t h_raw = (int16_t)((d[1] << 8) | d[0]);
   int16_t t_raw = (int16_t)((d[3] << 8) | d[2]);
 
   float h = hts_cal.h0_rh + (float)(h_raw - hts_cal.h0_out) *
             (hts_cal.h1_rh - hts_cal.h0_rh) / (float)(hts_cal.h1_out - hts_cal.h0_out);
   if (h < 0.0f)   h = 0.0f;
-  if (h > 100.0f) h = 100.0f;	//humidity calculation turn into real physical numbers.
+  if (h > 100.0f) h = 100.0f;
 
   float t = hts_cal.t0_degc + (float)(t_raw - hts_cal.t0_out) *
-            (hts_cal.t1_degc - hts_cal.t0_degc) / (float)(hts_cal.t1_out - hts_cal.t0_out); //same with temp
+            (hts_cal.t1_degc - hts_cal.t0_degc) / (float)(hts_cal.t1_out - hts_cal.t0_out);
 
   humidity_rh = h;
   temp_hts_c  = t;
@@ -169,7 +169,6 @@ static HAL_StatusTypeDef hts221_read(void)
 }
 
 //-------------------------Bluetooth Telemetry--------------------------//
-
 
 extern void sendData(uint8_t* data_buffer, uint8_t Nb_bytes);
 extern volatile uint8_t connected;
@@ -179,7 +178,7 @@ static int to_x10(float v)
   return (int)(v * 10.0f + (v >= 0.0f ? 0.5f : -0.5f));
 }
 
-static void send_telemetry(int temp10, int hum10, int press10, int aqi, int light, int sound) //send all the data via BLE to the website.
+static void send_telemetry(int temp10, int hum10, int press10, int aqi, int light, int sound)
 {
   char buf[64];
   int len = snprintf(buf, sizeof(buf), "%s%d.%d,%s%d.%d,%s%d.%d,%d,%d,%d\n",
@@ -188,7 +187,7 @@ static void send_telemetry(int temp10, int hum10, int press10, int aqi, int ligh
       press10 < 0 ? "-" : "", abs(press10) / 10, abs(press10) % 10,
       aqi, light, sound);
 
-  if (len > 0 && connected) {							//BLE can only send 20Bytes at a time so split the bytes into smaller one if its over 24Bytes
+  if (len > 0 && connected) {
       for (int i = 0; i < len; i += 20) {
           int n = (len - i > 20) ? 20 : (len - i);
           sendData((uint8_t*)(buf + i), (uint8_t)n);
@@ -206,7 +205,7 @@ static int json_int(const char *s, const char *key, int fallback)
   return p ? atoi(p + strlen(pat)) : fallback;
 }
 
-static void handle_command(const char *line)				//get threshold and set it
+static void handle_command(const char *line)
 {
   if (line[0] == '{') {
     thr.temp     = json_int(line, "temp",     thr.temp);
@@ -251,7 +250,6 @@ static float mic_measure_db(void)
   return 120.0f + 20.0f * log10f(rms / 23170.0f);
 }
 
-
 //-------------------------------Air-Quality--------------------------------//
 
 static int pm25_to_aqi(float c)
@@ -291,7 +289,61 @@ static HAL_StatusTypeDef hm3301_read(void)
   return HAL_OK;
 }
 
-//------------------------------------------------------------------------//
+//--------------------------------SHARP Display & Font---------------------------------//
+
+static const uint8_t font5x7[128][5] = {
+  [' '] = {0x00, 0x00, 0x00, 0x00, 0x00},
+  ['.'] = {0x00, 0x60, 0x60, 0x00, 0x00},
+  [':'] = {0x00, 0x36, 0x36, 0x00, 0x00},
+  ['-'] = {0x08, 0x08, 0x08, 0x08, 0x08},
+  ['/'] = {0x20, 0x10, 0x08, 0x04, 0x02},
+  ['%'] = {0x23, 0x13, 0x08, 0x64, 0x62},
+  ['0'] = {0x3E, 0x51, 0x49, 0x45, 0x3E},
+  ['1'] = {0x00, 0x42, 0x7F, 0x40, 0x00},
+  ['2'] = {0x42, 0x61, 0x51, 0x49, 0x46},
+  ['3'] = {0x21, 0x41, 0x45, 0x4B, 0x31},
+  ['4'] = {0x18, 0x14, 0x12, 0x7F, 0x10},
+  ['5'] = {0x27, 0x45, 0x45, 0x45, 0x39},
+  ['6'] = {0x3C, 0x4A, 0x49, 0x49, 0x30},
+  ['7'] = {0x01, 0x71, 0x09, 0x05, 0x03},
+  ['8'] = {0x36, 0x49, 0x49, 0x49, 0x36},
+  ['9'] = {0x06, 0x49, 0x49, 0x29, 0x1E},
+  ['A'] = {0x7E, 0x11, 0x11, 0x11, 0x7E},
+  ['B'] = {0x7F, 0x49, 0x49, 0x49, 0x36},
+  ['C'] = {0x3E, 0x41, 0x41, 0x41, 0x22},
+  ['D'] = {0x7F, 0x41, 0x41, 0x22, 0x1C},
+  ['E'] = {0x7F, 0x49, 0x49, 0x49, 0x41},
+  ['F'] = {0x7F, 0x09, 0x09, 0x09, 0x01},
+  ['H'] = {0x7F, 0x08, 0x08, 0x08, 0x7F},
+  ['I'] = {0x00, 0x41, 0x7F, 0x41, 0x00},
+  ['L'] = {0x7F, 0x40, 0x40, 0x40, 0x40},
+  ['M'] = {0x7F, 0x02, 0x0C, 0x02, 0x7F},
+  ['N'] = {0x7F, 0x04, 0x08, 0x10, 0x7F},
+  ['O'] = {0x3E, 0x41, 0x41, 0x41, 0x3E},
+  ['P'] = {0x7F, 0x09, 0x09, 0x09, 0x06},
+  ['Q'] = {0x3E, 0x41, 0x51, 0x21, 0x5E},
+  ['R'] = {0x7F, 0x09, 0x19, 0x29, 0x46},
+  ['S'] = {0x46, 0x49, 0x49, 0x49, 0x31},
+  ['T'] = {0x01, 0x01, 0x7F, 0x01, 0x01},
+  ['U'] = {0x3F, 0x40, 0x40, 0x40, 0x3F},
+  ['W'] = {0x3F, 0x40, 0x38, 0x40, 0x3F},
+  ['Y'] = {0x07, 0x08, 0x70, 0x08, 0x07},
+  ['a'] = {0x20, 0x54, 0x54, 0x54, 0x78},
+  ['b'] = {0x7F, 0x48, 0x44, 0x44, 0x38},
+  ['d'] = {0x38, 0x44, 0x44, 0x48, 0x7F},
+  ['e'] = {0x38, 0x54, 0x54, 0x54, 0x18},
+  ['g'] = {0x18, 0xA4, 0xA4, 0xA4, 0x7C},
+  ['h'] = {0x7F, 0x08, 0x04, 0x04, 0x78},
+  ['i'] = {0x00, 0x44, 0x7D, 0x40, 0x00},
+  ['m'] = {0x7C, 0x04, 0x18, 0x04, 0x78},
+  ['n'] = {0x7C, 0x08, 0x04, 0x04, 0x78},
+  ['o'] = {0x38, 0x44, 0x44, 0x44, 0x38},
+  ['p'] = {0xFC, 0x24, 0x24, 0x24, 0x18},
+  ['r'] = {0x7C, 0x08, 0x04, 0x04, 0x08},
+  ['s'] = {0x48, 0x54, 0x54, 0x54, 0x20},
+  ['t'] = {0x04, 0x3F, 0x44, 0x40, 0x20},
+  ['u'] = {0x3C, 0x40, 0x40, 0x20, 0x7C},
+};
 
 void sharp_clear_buffer(void)
 {
@@ -303,6 +355,35 @@ void sharp_set_pixel(int x, int y, int black)
     if (x < 0 || x >= SHARP_W || y < 0 || y >= SHARP_H) return;
     if (black) fb[y][x >> 3] &= ~(1 << (x & 7));
     else       fb[y][x >> 3] |=  (1 << (x & 7));
+}
+
+static void sharp_draw_char(int x, int y, char c, int scale)
+{
+    uint8_t idx = (uint8_t)c;
+    if (idx >= 128) idx = ' ';
+    const uint8_t *glyph = font5x7[idx];
+    for (int col = 0; col < 5; col++) {
+        uint8_t bits = glyph[col];
+        for (int row = 0; row < 7; row++) {
+            if (bits & (1u << row)) {
+                for (int dy = 0; dy < scale; dy++) {
+                    for (int dx = 0; dx < scale; dx++) {
+                        sharp_set_pixel(x + col * scale + dx, y + row * scale + dy, 1);
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void sharp_draw_text(int x, int y, const char *str, int scale)
+{
+    int cursor_x = x;
+    while (*str) {
+        sharp_draw_char(cursor_x, y, *str, scale);
+        cursor_x += 6 * scale;
+        str++;
+    }
 }
 
 void sharp_refresh(void)
@@ -363,7 +444,7 @@ int main(void)
   MX_DFSDM1_Init();
   MX_BlueNRG_MS_Init();
   /* USER CODE BEGIN 2 */
-  
+
   //-------------------------I2C Setup--------------------------//
   HAL_Delay(500);
   test_status = HAL_I2C_IsDeviceReady(&hi2c2, (0x5D << 1), 3, 100);
@@ -409,12 +490,7 @@ int main(void)
   hm_ok = (hm3301_init() == HAL_OK);
   if (!hm_ok) printf("HM3301 init failed\r\n");
 
-
-
   sharp_clear_buffer();
-  for (int y = 100; y < 140; y++)
-      for (int x = 100; x < 300; x++)
-          sharp_set_pixel(x, y, 1);
 
   /* USER CODE END 2 */
 
@@ -424,7 +500,7 @@ int main(void)
   {
     /* USER CODE END WHILE */
 
-  MX_BlueNRG_MS_Process();
+    MX_BlueNRG_MS_Process();
     /* USER CODE BEGIN 3 */
 
     if (cmd_ready) { handle_command(cmd_line); cmd_ready = 0; }
@@ -496,10 +572,39 @@ int main(void)
                   ((int)sound_db > thr.sound);
       printf("ALERT = %d\r\n", alert);
 
+      char line[48];
+      sharp_clear_buffer();
+
+      int t10 = to_x10(temp_hts_c);
+      int h10 = to_x10(humidity_rh);
+      int p10 = to_x10(pressure_hpa);
+      int s_db = (int)sound_db;
+
+      sharp_draw_text(16, 12, "EM SYSTEM MONITOR", 3);
+
+      snprintf(line, sizeof(line), "TEMP: %s%d.%d C",
+               t10 < 0 ? "-" : "", abs(t10) / 10, abs(t10) % 10);
+      sharp_draw_text(16, 52, line, 2);
+
+      snprintf(line, sizeof(line), "HUM : %s%d.%d %%",
+               h10 < 0 ? "-" : "", abs(h10) / 10, abs(h10) % 10);
+      sharp_draw_text(16, 80, line, 2);
+
+      snprintf(line, sizeof(line), "PRES: %s%d.%d hPa",
+               p10 < 0 ? "-" : "", abs(p10) / 10, abs(p10) % 10);
+      sharp_draw_text(16, 108, line, 2);
+
+      snprintf(line, sizeof(line), "PM2.5: %u  AQI: %d", (unsigned)pm2_5, aqi_value);
+      sharp_draw_text(16, 136, line, 2);
+
+      snprintf(line, sizeof(line), "SOUND: %d dB", s_db);
+      sharp_draw_text(16, 164, line, 2);
+
+      snprintf(line, sizeof(line), "ALERT: %s  BLE: %s",
+               alert ? "YES" : "NO", connected ? "ON" : "OFF");
+      sharp_draw_text(16, 196, line, 2);
 
       sharp_refresh();
-
-
     }
   }
 
