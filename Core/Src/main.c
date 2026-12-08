@@ -299,12 +299,12 @@ static HAL_StatusTypeDef hm3301_read(void)
 
 static void lis3mdl_init(void)
 {
-  uint8_t cfg[4] = {0x70, 0x00, 0x00, 0x0C};   // 10 Hz, +-4 gauss, continuous
+  uint8_t cfg[4] = {0x70, 0x00, 0x00, 0x0C};
   if (HAL_I2C_Mem_Write(&hi2c2, LIS3MDL_ADDR, 0x20 | 0x80, I2C_MEMADD_SIZE_8BIT, cfg, 4, 100) != HAL_OK)
     printf("LIS3MDL init failed\r\n");
 }
 
-static int lis3mdl_read_ut(void)    // field strength in microtesla, -1 = error
+static int lis3mdl_read_ut(void)
 {
   uint8_t d[6];
   if (HAL_I2C_Mem_Read(&hi2c2, LIS3MDL_ADDR, 0x28 | 0x80, I2C_MEMADD_SIZE_8BIT, d, 6, 100) != HAL_OK)
@@ -446,22 +446,25 @@ __attribute__((optimize("O2")))
 static void neopixel_send_byte(uint8_t byte)
 {
   for (uint8_t mask = 0x80; mask; mask >>= 1) {
-    uint32_t high = (byte & mask) ? 34 : 12;      // cycles at 48 MHz
+    uint32_t high = (byte & mask) ? 34 : 12;
     uint32_t start = DWT->CYCCNT;
     LED_DIN_PORT->BSRR = LED_DIN_Pin;
     while (DWT->CYCCNT - start < high) {}
     LED_DIN_PORT->BRR = LED_DIN_Pin;
-    while (DWT->CYCCNT - start < 60) {}           // 1.25 us
+    while (DWT->CYCCNT - start < 60) {}
   }
 }
 
 static uint8_t led_red[NEOPIXEL_COUNT];
 static uint8_t led_green[NEOPIXEL_COUNT];
+static uint8_t led_blue[NEOPIXEL_COUNT];
 
-static void led_set(int i, int good)
+static void led_set(int i, int found, int good)
 {
-  led_green[i] = good ? 4 : 0;
-  led_red[i]   = good ? 0 : 4;
+  if (!found)    { led_red[i] = 8; led_green[i] = 2; }
+  else if (good) { led_red[i] = 0; led_green[i] = 4; }
+  else           { led_red[i] = 4; led_green[i] = 0; }
+  led_blue[i] = 0;
 }
 
 static void neopixel_show(void)
@@ -469,17 +472,17 @@ static void neopixel_show(void)
   __disable_irq();
   __HAL_FLASH_SET_LATENCY(FLASH_LATENCY_2);
   while (__HAL_FLASH_GET_LATENCY() != FLASH_LATENCY_2) {}
-  __HAL_RCC_MSI_RANGE_CONFIG(RCC_MSIRANGE_11);    // 48 MHz
+  __HAL_RCC_MSI_RANGE_CONFIG(RCC_MSIRANGE_11);
   while (!__HAL_RCC_GET_FLAG(RCC_FLAG_MSIRDY)) {}
 
   for (int i = 0; i < NEOPIXEL_COUNT; i++) {
     neopixel_send_byte(led_green[i]);
     neopixel_send_byte(led_red[i]);
-    neopixel_send_byte(0);                        // blue
-    neopixel_send_byte(0);                        // white
+    neopixel_send_byte(led_blue[i]);
+    neopixel_send_byte(0);
   }
 
-  __HAL_RCC_MSI_RANGE_CONFIG(RCC_MSIRANGE_6);     // back to 4 MHz
+  __HAL_RCC_MSI_RANGE_CONFIG(RCC_MSIRANGE_6);
   while (!__HAL_RCC_GET_FLAG(RCC_FLAG_MSIRDY)) {}
   __HAL_FLASH_SET_LATENCY(FLASH_LATENCY_0);
   __enable_irq();
@@ -528,11 +531,11 @@ int main(void)
   MX_BlueNRG_MS_Init();
   /* USER CODE BEGIN 2 */
 
-  //-------------------------I2C Setup--------------------------//
+  //-----------------------------------I2C Setup---------------------------------------//
   HAL_Delay(500);
   test_status = HAL_I2C_IsDeviceReady(&hi2c2, (0x5D << 1), 3, 100);
 
-  //-------------------------I2C1 Scan (External/Grove)--------------------------//
+  //-------------------------I2C1 Scan (External/Grove)--------------------------------//
 
   printf("Scanning I2C1 (External/Grove)...\r\n");
   for (uint16_t i = 1; i < 128; i++) {
@@ -541,7 +544,7 @@ int main(void)
       }
   }
 
-  //-------------------------I2C2 Scan (Internal)--------------------------//
+  //-------------------------I2C2 Scan (Internal)-------------------------------------//
 
   printf("Scanning I2C2 (Internal)...\r\n");
   for (uint16_t i = 1; i < 128; i++) {
@@ -550,7 +553,7 @@ int main(void)
       }
   }
 
-  //-------------------------Luftdruck Sensor (LPS22HB)--------------------------//
+  //---------------------------Luftdruck Sensor (LPS22HB)-----------------------------//
   HAL_Delay(100);
 
   uint8_t who = 0;
@@ -561,19 +564,22 @@ int main(void)
   uint8_t ctrl = 0x32;
   HAL_I2C_Mem_Write(&hi2c2, LPS22HB_ADDR, 0x10, I2C_MEMADD_SIZE_8BIT, &ctrl, 1, 100);
 
-  //-------------------------Temperatur & Feuchte (HTS221)--------------------------//
+  //-------------------------Temperatur & Feuchte (HTS221)----------------------------//
+
   hts_ok = (hts221_init() == HAL_OK);
   if (!hts_ok) printf("HTS221 init failed\r\n");
 
-  //-------------------------Mikrofon--------------------------//
+  //-------------------------------------Mikrofon-------------------------------------//
+
   if (HAL_DFSDM_FilterRegularStart(&hdfsdm1_filter0) != HAL_OK)
       printf("Microphone start failed\r\n");
 
-  //-------------------------Air-Quality (HM3301)--------------------------//
+  //------------------------------Air-Quality (HM3301)--------------------------------//
+
   hm_ok = (hm3301_init() == HAL_OK);
   if (!hm_ok) printf("HM3301 init failed\r\n");
 
-  //---------------------------Magnetometer (LIS3MDL)---------------------------//
+  //------------------------------Magnetometer (LIS3MDL)------------------------------//
 
   lis3mdl_init();
 
@@ -600,6 +606,7 @@ int main(void)
     {
       last_tick = HAL_GetTick();
 
+      int lps_found = 0, hts_found = 0, hm_found = 0;
       //-------------------------pressure sensor (LPS22HB)--------------------------//
       uint8_t buf[5];
       if (HAL_I2C_Mem_Read(&hi2c2, LPS22HB_ADDR, 0x28, I2C_MEMADD_SIZE_8BIT, buf, 5, 100) == HAL_OK)
@@ -612,6 +619,8 @@ int main(void)
 
         pressure_hpa  = raw_p / 4096.0f;
         temperature_c = raw_t / 100.0f;
+
+        lps_found = 1;
 
         printf("P = %ld.%02ld hPa, T = %ld.%02ld C\r\n",
                (long)(p_x100 / 100), (long)(p_x100 % 100),
@@ -630,6 +639,7 @@ int main(void)
         int h = (int)(humidity_rh * 100.0f);
         printf("HTS221: T = %d.%02d C, RH = %d.%02d %%\r\n",
                t / 100, abs(t % 100), h / 100, h % 100);
+        hts_found = 1;
       }
       else if (hts_ok)
       {
@@ -646,6 +656,7 @@ int main(void)
       {
         printf("PM1.0 = %u, PM2.5 = %u, PM10 = %u ug/m3, AQI = %d\r\n",
                (unsigned)pm1_0, (unsigned)pm2_5, (unsigned)pm10, aqi_value);
+        hm_found = 1;
       }
       else if (hm_ok)
       {
@@ -655,7 +666,8 @@ int main(void)
       int mag_ut = lis3mdl_read_ut();
       printf("Mag: %d uT\r\n", mag_ut);
 
-      //-------------------------bluetooth telemetry--------------------------//
+      //-------------------------Bluetooth telemetry--------------------------//
+
       printf("BLE connected = %d\r\n", (int)connected);
       if (connected) {
          send_telemetry(to_x10(temp_hts_c), to_x10(humidity_rh), to_x10(pressure_hpa), aqi_value, mag_ut, (int)sound_db);
@@ -668,21 +680,21 @@ int main(void)
 
       int alert = (temp_hts_c > thr.temp) || (humidity_rh > thr.humidity) ||
                         (pressure_hpa > thr.pressure) || (aqi_value > thr.aqi) ||
-                        ((int)sound_db > thr.sound) ||
-                        (mag_ut > thr.mag);                    // new: magnet counts for ALERT
+                        ((int)sound_db > thr.sound) || (mag_ut > thr.mag);
             printf("ALERT = %d\r\n", alert);
 
-            led_set(0, temp_hts_c   <= thr.temp);
-            led_set(1, humidity_rh  <= thr.humidity);
-            led_set(2, pressure_hpa <= thr.pressure);
-            led_set(3, aqi_value    <= thr.aqi);
-            led_set(4, (int)sound_db <= thr.sound);
-            led_set(5, mag_ut >= 0 && mag_ut <= thr.mag);      // new: magnet LED
-            led_set(7, connected);
-            neopixel_show();
+      led_set(0, hts_found, temp_hts_c   <= thr.temp);
+      led_set(1, hts_found, humidity_rh  <= thr.humidity);
+      led_set(2, lps_found, pressure_hpa <= thr.pressure);
+      led_set(3, hm_found,  aqi_value    <= thr.aqi);
+      led_set(4, sound_db >= 0.0f, (int)sound_db <= thr.sound);
+      led_set(5, mag_ut >= 0,      mag_ut <= thr.mag);
+      led_set(7, 1, connected);
+      neopixel_show();
 
 
       //-------------------------Display--------------------------//
+
       char line[48];
       sharp_clear_buffer();
 
